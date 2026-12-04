@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PixelCipher — 可逆像素雜訊加密器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            cyber: {
+              950: '#090d16',
+              900: '#0f172a',
+              850: '#162033',
+              800: '#1e293b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 透明背景棋盤格樣式 */
+    .checkerboard-bg {
+      background-color: #0b1120;
+      background-image: 
+        linear-gradient(45deg, #162033 25%, transparent 25%), 
+        linear-gradient(-45deg, #162033 25%, transparent 25%), 
+        linear-gradient(45deg, transparent 75%, #162033 75%), 
+        linear-gradient(-45deg, transparent 75%, #162033 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+    }
+
+    canvas {
+      image-rendering: pixelated;
+    }
+  </style>
+</head>
+<body class="bg-cyber-950 text-slate-200 min-h-screen flex flex-col font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- 頂部導覽列 -->
+  <header class="border-b border-slate-800/80 bg-cyber-900/70 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-white tracking-tight">PixelCipher</h1>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">可逆雜訊轉換</span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">確定性像素置換 + RGB XOR 串流加密 (100% 無損可逆)</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnPasteClipboard" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+          </svg>
+          <span>貼上圖片 / 網址</span>
+        </button>
+
+        <button id="btnLoadSample" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span>載入範例測試圖</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要工作區 -->
+  <main class="flex-grow max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- 控制與設定面板 -->
+    <section class="bg-cyber-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- 左欄：圖片來源載入 (7 欄) -->
+        <div class="lg:col-span-7 space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">1. 載入來源圖片 (支援 Ctrl+V 貼上)</label>
+            <span class="text-[11px] text-slate-500">建議使用 PNG 無損格式以確保 100% 還原</span>
+          </div>
+
+          <!-- 拖曳上傳區 -->
+          <div id="dropZone" class="border-2 border-dashed border-slate-700 hover:border-emerald-500/60 bg-cyber-950/60 hover:bg-cyber-950 rounded-xl p-4 text-center cursor-pointer transition group">
+            <input id="fileInput" type="file" accept="image/*" class="hidden" />
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-slate-800/80 group-hover:bg-emerald-500/20 flex items-center justify-center text-slate-400 group-hover:text-emerald-400 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+              </div>
+              <div class="text-left">
+                <p class="text-xs sm:text-sm font-medium text-slate-200">點擊選擇本機圖片，或將圖片檔案拖曳至此</p>
+                <p class="text-[11px] text-slate-500">支援 PNG、JPG、WebP，亦可於頁面任意處按 Ctrl+V 貼上截圖</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 網址載入區塊 (URL Input) -->
+          <div class="space-y-1.5 pt-0.5">
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+              <div class="relative flex-grow w-full">
+                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                  </svg>
+                </div>
+                <input id="imageUrlInput" type="url" placeholder="貼上圖片連結 (https://...)" class="w-full bg-cyber-950 border border-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl pl-9 pr-8 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none transition" />
+                <button id="btnClearUrl" type="button" title="一鍵清除圖片網址" class="hidden absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-rose-400 transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end">
+                <button id="btnReadClipboardUrl" type="button" title="直接讀取剪貼簿中的圖片連結並載入" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700 hover:border-blue-500 text-xs font-semibold transition flex items-center gap-1 shadow-sm">
+                  <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                  </svg>
+                  <span>讀剪貼簿連結</span>
+                </button>
+                <button id="btnLoadUrl" type="button" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white border border-slate-700 hover:border-emerald-500 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+                  <svg id="urlSpinner" class="hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                  <span id="btnLoadUrlText">載入</span>
+                </button>
+              </div>
+            </div>
+            <p id="urlStatusHint" class="hidden text-[11px] leading-snug px-1"></p>
+          </div>
+        </div>
+
+        <!-- 右欄：金鑰設定與加解密執行 (5 欄) -->
+        <div class="lg:col-span-5 flex flex-col justify-between space-y-4 lg:border-l lg:border-slate-800 lg:pl-6">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <label for="secretKey" class="text-xs font-semibold uppercase tracking-wider text-slate-400">2. 加密密鑰 (自動記憶於本機)</label>
+              <div class="flex items-center gap-1.5">
+                <button id="btnCopyKey" type="button" class="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 border border-slate-700 transition">複製密鑰</button>
+                <button id="btnGenKey" type="button" class="text-[11px] text-emerald-400 hover:text-emerald-300 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 transition">隨機產生</button>
+              </div>
+            </div>
+
+            <div class="relative">
+              <input id="secretKey" type="password" value="PixelCipher-2026" placeholder="輸入自訂加解密密碼..." class="w-full bg-cyber-950 border border-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl pl-3.5 pr-10 py-2.5 text-sm font-mono text-white placeholder-slate-500 outline-none transition" />
+              <button id="btnToggleKey" type="button" title="顯示/隱藏密碼" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-200">
+                <svg id="iconEyeOpen" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+                <svg id="iconEyeClosed" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- 加密模式選擇 -->
+            <div class="flex items-center justify-between text-xs text-slate-400 pt-0.5">
+              <span>演算法模式：</span>
+              <select id="cipherMode" class="bg-cyber-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 outline-none focus:border-emerald-500">
+                <option value="full">像素打亂 + RGB 色彩 XOR (完整白雜訊)</option>
+                <option value="shuffle">僅打亂像素位置 (保留原圖色調分佈)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 執行按鈕組 -->
+          <div class="space-y-2.5">
+            <div class="grid grid-cols-2 gap-2.5">
+              <button id="btnScramble" type="button" class="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                <span>加密成雜訊圖</span>
+              </button>
+
+              <button id="btnUnscramble" type="button" class="py-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-blue-600/20 transition flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
+                </svg>
+                <span>從雜訊圖還原</span>
+              </button>
+            </div>
+
+            <div class="pt-2 border-t border-slate-800/80">
+              <button id="btnUseOutputAsInput" type="button" disabled class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-slate-200 font-medium text-xs border border-slate-700 transition flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>以目前結果作為新輸入 (連續加解密測試)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 單一統一影像畫布檢視與輸出下載區 -->
+    <section class="w-full">
+      <div class="bg-cyber-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col shadow-xl">
+        <!-- 頂部狀態與檢視切換列 -->
+        <div class="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/50">
+          <div class="flex items-center gap-2.5">
+            <span id="stageStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+            <h2 id="stageTitle" class="text-sm font-semibold text-white">影像檢視與轉換畫布 (Image Stage)</h2>
+            <span id="stageBadge" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">原始輸入</span>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <!-- 當已有轉換結果時，提供一鍵切換檢視「原始輸入」或「轉換結果」 -->
+            <div id="viewToggleGroup" class="hidden inline-flex rounded-lg bg-cyber-950 p-0.5 border border-slate-800">
+              <button id="btnViewInput" type="button" class="px-2.5 py-1 text-xs font-medium rounded-md text-slate-400 hover:text-white transition">檢視原始輸入</button>
+              <button id="btnViewOutput" type="button" class="px-2.5 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white shadow-sm transition">檢視轉換結果</button>
+            </div>
+            <span id="stageMeta" class="text-xs font-mono text-slate-400">尚未載入圖片</span>
+          </div>
+        </div>
+
+        <!-- 統一畫布顯示區 -->
+        <div class="relative flex-grow min-h-[340px] sm:min-h-[440px] checkerboard-bg flex items-center justify-center p-4 overflow-hidden">
+          <!-- 處理中遮罩 -->
+          <div id="processingOverlay" class="hidden absolute inset-0 bg-cyber-950/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center gap-3">
+            <div class="w-10 h-10 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin"></div>
+            <p class="text-sm font-medium text-emerald-300">正在進行像素矩陣運算...</p>
+          </div>
+
+          <!-- 輸入與輸出畫布共用同一個視覺格子，透過切換顯示控制 -->
+          <canvas id="inputCanvas" class="max-w-full max-h-[540px] w-auto h-auto rounded-lg shadow-md hidden"></canvas>
+          <canvas id="outputCanvas" class="max-w-full max-h-[540px] w-auto h-auto rounded-lg shadow-md hidden"></canvas>
+
+          <div id="stagePlaceholder" class="text-center space-y-2 p-6">
+            <p class="text-sm text-slate-400">請從上方拖曳上傳圖片、讀取剪貼簿連結，或點擊右上角「載入範例測試圖」</p>
+            <p class="text-xs text-slate-500">載入後的原始圖片與加密／還原結果皆會直接顯示於此畫布中</p>
+          </div>
+        </div>
+
+        <!-- 下載與 Discord 分享工具列 -->
+        <div class="p-4 bg-slate-900/80 border-t border-slate-800 space-y-3">
+          <div class="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+            <!-- 下載無損 PNG 按鈕 -->
+            <button id="btnDownload" type="button" disabled class="shrink-0 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:pointer-events-none text-white font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>下載無損 PNG 結果</span>
+            </button>
+
+            <!-- Discord Webhook 輸入與一鍵發送 -->
+            <div class="flex-grow flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div class="relative flex-grow">
+                <input id="discordWebhookUrl" type="url" placeholder="貼上 Discord Webhook URL (自動儲存於本機)..." class="w-full bg-cyber-950 border border-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white placeholder-slate-500 outline-none transition" />
+              </div>
+              <button id="btnShareDiscord" type="button" disabled class="shrink-0 py-2.5 px-4 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] disabled:bg-slate-800 disabled:text-slate-500 disabled:pointer-events-none text-white font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20">
+                <svg id="discordSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028z"/>
+                </svg>
+                <span id="btnShareDiscordText">一鍵發送到 Discord</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 浮動 Toast 提示容器 -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+  <script>
+    // 應用程式狀態與本機儲存鍵名
+    const STORAGE_KEYS = {
+      SECRET_KEY: 'pixelcipher_secret_key_v1',
+      DISCORD_WEBHOOK: 'pixelcipher_discord_webhook_v1',
+      CIPHER_MODE: 'pixelcipher_mode_v1'
+    };
+
+    const state = {
+      hasInputImage: false,
+      hasOutputImage: false,
+      activeView: 'input', // 'input' | 'output'
+      lastOperation: null, // 'encrypted' | 'decrypted'
+      originalFileName: 'image'
+    };
+
+    // DOM 元素參照
+    const els = {
+      dropZone: document.getElementById('dropZone'),
+      fileInput: document.getElementById('fileInput'),
+      btnPasteClipboard: document.getElementById('btnPasteClipboard'),
+      imageUrlInput: document.getElementById('imageUrlInput'),
+      btnClearUrl: document.getElementById('btnClearUrl'),
+      btnReadClipboardUrl: document.getElementById('btnReadClipboardUrl'),
+      btnLoadUrl: document.getElementById('btnLoadUrl'),
+      btnLoadUrlText: document.getElementById('btnLoadUrlText'),
+      urlSpinner: document.getElementById('urlSpinner'),
+      urlStatusHint: document.getElementById('urlStatusHint'),
+      secretKey: document.getElementById('secretKey'),
+      cipherMode: document.getElementById('cipherMode'),
+      btnToggleKey: document.getElementById('btnToggleKey'),
+      iconEyeOpen: document.getElementById('iconEyeOpen'),
+      iconEyeClosed: document.getElementById('iconEyeClosed'),
+      btnCopyKey: document.getElementById('btnCopyKey'),
+      btnGenKey: document.getElementById('btnGenKey'),
+      btnLoadSample: document.getElementById('btnLoadSample'),
+      btnScramble: document.getElementById('btnScramble'),
+      btnUnscramble: document.getElementById('btnUnscramble'),
+      btnUseOutputAsInput: document.getElementById('btnUseOutputAsInput'),
+      stageTitle: document.getElementById('stageTitle'),
+      stageStatusDot: document.getElementById('stageStatusDot'),
+      stageBadge: document.getElementById('stageBadge'),
+      stageMeta: document.getElementById('stageMeta'),
+      stagePlaceholder: document.getElementById('stagePlaceholder'),
+      viewToggleGroup: document.getElementById('viewToggleGroup'),
+      btnViewInput: document.getElementById('btnViewInput'),
+      btnViewOutput: document.getElementById('btnViewOutput'),
+      inputCanvas: document.getElementById('inputCanvas'),
+      outputCanvas: document.getElementById('outputCanvas'),
+      processingOverlay: document.getElementById('processingOverlay'),
+      btnDownload: document.getElementById('btnDownload'),
+      discordWebhookUrl: document.getElementById('discordWebhookUrl'),
+      btnShareDiscord: document.getElementById('btnShareDiscord'),
+      btnShareDiscordText: document.getElementById('btnShareDiscordText'),
+      discordSpinner: document.getElementById('discordSpinner'),
+      toastContainer: document.getElementById('toastContainer')
+    };
+
+    /**
+     * 顯示底部浮動提示訊息 (取代原生 alert)
+     */
+    function showToast(message, type = 'info') {
+      const toast = document.createElement('div');
+      const styles = {
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+        error: 'bg-rose-950/95 border-rose-500/50 text-rose-200',
+        info: 'bg-slate-900/95 border-slate-700 text-slate-200'
+      };
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md transition-all duration-300 transform translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+      toast.textContent = message;
+      els.toastContainer.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    /**
+     * 從 localStorage 載入使用者上次儲存的密鑰、模式與 Discord Webhook
+     */
+    function loadSettingsFromStorage() {
+      try {
+        const savedKey = localStorage.getItem(STORAGE_KEYS.SECRET_KEY);
+        if (savedKey !== null) {
+          els.secretKey.value = savedKey;
+        }
+        const savedWebhook = localStorage.getItem(STORAGE_KEYS.DISCORD_WEBHOOK);
+        if (savedWebhook !== null) {
+          els.discordWebhookUrl.value = savedWebhook;
+        }
+        const savedMode = localStorage.getItem(STORAGE_KEYS.CIPHER_MODE);
+        if (savedMode && (savedMode === 'full' || savedMode === 'shuffle')) {
+          els.cipherMode.value = savedMode;
+        }
+      } catch (e) {
+        console.warn('無法讀取本機儲存設定:', e);
+      }
+    }
+
+    /**
+     * 儲存密鑰、模式與 Discord Webhook 至 localStorage
+     */
+    function saveSettingsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.SECRET_KEY, els.secretKey.value);
+        localStorage.setItem(STORAGE_KEYS.DISCORD_WEBHOOK, els.discordWebhookUrl.value.trim());
+        localStorage.setItem(STORAGE_KEYS.CIPHER_MODE, els.cipherMode.value);
+      } catch (e) {
+        console.warn('無法寫入本機儲存設定:', e);
+      }
+    }
+
+    /**
+     * 更新網址載入狀態提示與按鈕轉圈動畫
+     */
+    function setUrlLoadingState(isLoading, message = '', type = 'info') {
+      els.btnLoadUrl.disabled = isLoading;
+      els.btnReadClipboardUrl.disabled = isLoading;
+      if (isLoading) {
+        els.urlSpinner.classList.remove('hidden');
+        els.btnLoadUrlText.textContent = '抓取中';
+      } else {
+        els.urlSpinner.classList.add('hidden');
+        els.btnLoadUrlText.textContent = '載入';
+      }
+
+      if (!message) {
+        els.urlStatusHint.classList.add('hidden');
+        return;
+      }
+
+      const colorMap = {
+        info: 'text-slate-400',
+        warning: 'text-amber-400',
+        success: 'text-emerald-400',
+        error: 'text-rose-400'
+      };
+      els.urlStatusHint.className = `text-[11px] leading-snug px-1 ${colorMap[type] || colorMap.info}`;
+      els.urlStatusHint.textContent = message;
+      els.urlStatusHint.classList.remove('hidden');
+    }
+
+    /**
+     * 切換單一圖片格子顯示「原始輸入」或「轉換結果」
+     */
+    function switchStageView(view) {
+      state.activeView = view;
+
+      if (!state.hasInputImage && !state.hasOutputImage) {
+        els.inputCanvas.classList.add('hidden');
+        els.outputCanvas.classList.add('hidden');
+        els.stagePlaceholder.classList.remove('hidden');
+        return;
+      }
+
+      els.stagePlaceholder.classList.add('hidden');
+
+      if (view === 'output' && state.hasOutputImage) {
+        els.inputCanvas.classList.add('hidden');
+        els.outputCanvas.classList.remove('hidden');
+
+        els.btnViewOutput.className = 'px-2.5 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white shadow-sm transition';
+        els.btnViewInput.className = 'px-2.5 py-1 text-xs font-medium rounded-md text-slate-400 hover:text-white transition';
+
+        const w = els.outputCanvas.width;
+        const h = els.outputCanvas.height;
+        els.stageMeta.textContent = `${w} × ${h} px (${(w * h).toLocaleString()} 像素)`;
+
+        if (state.lastOperation === 'encrypted') {
+          els.stageTitle.textContent = '轉換結果：已加密雜訊圖';
+          els.stageBadge.textContent = '已加密雜訊圖';
+          els.stageBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+          els.stageStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+        } else {
+          els.stageTitle.textContent = '轉換結果：已還原影像';
+          els.stageBadge.textContent = '已執行還原';
+          els.stageBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30';
+          els.stageStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-blue-400';
+        }
+      } else {
+        els.outputCanvas.classList.add('hidden');
+        els.inputCanvas.classList.remove('hidden');
+
+        els.btnViewInput.className = 'px-2.5 py-1 text-xs font-medium rounded-md bg-slate-700 text-white shadow-sm transition';
+        els.btnViewOutput.className = 'px-2.5 py-1 text-xs font-medium rounded-md text-slate-400 hover:text-white transition';
+
+        const w = els.inputCanvas.width;
+        const h = els.inputCanvas.height;
+        els.stageTitle.textContent = '來源輸入影像 (Input)';
+        els.stageBadge.textContent = '來源輸入';
+        els.stageBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700';
+        els.stageStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+        els.stageMeta.textContent = `${w} × ${h} px (${(w * h).toLocaleString()} 像素)`;
+      }
+      els.stageBadge.classList.remove('hidden');
+    }
+
+    /**
+     * 更新網址清除按鈕顯示狀態
+     */
+    function updateClearUrlButtonVisibility() {
+      if (els.imageUrlInput.value.length > 0) {
+        els.btnClearUrl.classList.remove('hidden');
+      } else {
+        els.btnClearUrl.classList.add('hidden');
+      }
+    }
+
+    /**
+     * 一鍵清除圖片網址並聚焦輸入框
+     */
+    function clearImageUrlInput() {
+      els.imageUrlInput.value = '';
+      updateClearUrlButtonVisibility();
+      setUrlLoadingState(false, '');
+      els.imageUrlInput.focus();
+    }
+
+    /**
+     * 專屬「讀取剪貼簿連結」按鈕處理：直接讀取剪貼簿文字網址並載入圖片
+     */
+    async function readClipboardUrlAndLoad() {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          showToast('目前瀏覽器環境不支援自動讀取剪貼簿，請點擊輸入框並按 Ctrl+V 貼上。', 'info');
+          els.imageUrlInput.focus();
+          return;
+        }
+
+        const text = (await navigator.clipboard.readText()).trim();
+        if (!text) {
+          showToast('剪貼簿目前是空的，請先複製圖片連結！', 'info');
+          return;
+        }
+
+        if (/^https?:\/\/\S+/i.test(text) || text.startsWith('data:image/')) {
+          els.imageUrlInput.value = text;
+          updateClearUrlButtonVisibility();
+          showToast('已從剪貼簿取得連結，正在自動抓取圖片...', 'info');
+          await loadImageFromUrl(text);
+        } else {
+          els.imageUrlInput.value = text;
+          updateClearUrlButtonVisibility();
+          showToast('剪貼簿內容似乎不是有效的 http/https 圖片連結。', 'error');
+        }
+      } catch (err) {
+        showToast('瀏覽器權限限制自動讀取剪貼簿，請點一下網址框並按 Ctrl+V 貼上！', 'info');
+        els.imageUrlInput.focus();
+      }
+    }
+
+    /**
+     * 處理本機檔案或 Blob 圖片物件載入
+     */
+    function handleFileUpload(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        showToast('請選擇有效的圖片檔案（PNG / JPG / WebP）。', 'error');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          setInputSource(img, file.name || 'pasted_image.png');
+          showToast(`已成功載入圖片 (${img.naturalWidth} × ${img.naturalHeight})`, 'success');
+        };
+        img.onerror = () => {
+          showToast('圖片解碼失敗，檔案可能已損毀。', 'error');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    /**
+     * 嘗試使用指定 URL 載入 Image 並驗證可讀取像素 (非 Tainted Canvas)
+     */
+    function tryFetchCleanImage(targetUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'Anonymous';
+        img.onload = () => {
+          try {
+            // 測試讀取 1x1 像素確認未遭 CORS 污染
+            const testCanvas = document.createElement('canvas');
+            testCanvas.width = 1;
+            testCanvas.height = 1;
+            const testCtx = testCanvas.getContext('2d');
+            testCtx.drawImage(img, 0, 0, 1, 1);
+            testCtx.getImageData(0, 0, 1, 1);
+            resolve(img);
+          } catch (securityErr) {
+            reject(new Error('CORS_TAINTED'));
+          }
+        };
+        img.onerror = () => reject(new Error('LOAD_FAILED'));
+        img.src = targetUrl;
+      });
+    }
+
+    /**
+     * 從網址抓取圖片（含自動 CORS Proxy 備援）
+     */
+    async function loadImageFromUrl(rawUrl) {
+      const url = (rawUrl || '').trim();
+      if (!url) {
+        showToast('請先輸入或貼上圖片網址！', 'error');
+        return;
+      }
+
+      if (url.startsWith('data:image/')) {
+        const img = new Image();
+        img.onload = () => {
+          setInputSource(img, 'data_url_image.png');
+          showToast('已成功載入 Data URL 圖片！', 'success');
+        };
+        img.onerror = () => showToast('Data URL 圖片格式錯誤。', 'error');
+        img.src = url;
+        return;
+      }
+
+      if (!/^https?:\/\//i.test(url)) {
+        setUrlLoadingState(false, '網址必須以 http:// 或 https:// 開頭', 'error');
+        return;
+      }
+
+      setUrlLoadingState(true, '正在直接連線抓取圖片...', 'info');
+
+      // 依序嘗試直連與 CORS 代理備援
+      const candidates = [
+        { label: '直連', fetchUrl: url },
+        { label: 'CORS 備援節點 1', fetchUrl: `https://corsproxy.io/?${encodeURIComponent(url)}` },
+        { label: 'CORS 備援節點 2', fetchUrl: `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}` }
+      ];
+
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i];
+        if (i > 0) {
+          setUrlLoadingState(true, `目標網站限制跨域存取，正在透過 ${candidate.label} 抓取...`, 'warning');
+        }
+        try {
+          const img = await tryFetchCleanImage(candidate.fetchUrl);
+          const urlFileName = url.split('/').pop().split('?')[0] || 'web_image.png';
+          setInputSource(img, urlFileName);
+          setUrlLoadingState(false, `成功載入圖片 (${img.naturalWidth} × ${img.naturalHeight})`, 'success');
+          showToast('網路圖片載入成功！', 'success');
+          return;
+        } catch (err) {
+          // 繼續嘗試下一個備援來源
+        }
+      }
+
+      setUrlLoadingState(false, '無法抓取該連結（可能為防盜連、需要登入或非有效圖片網址）。', 'error');
+      showToast('圖片載入失敗，建議直接右鍵「複製圖片」後在此按 Ctrl+V 貼上！', 'error');
+    }
+
+    /**
+     * 處理剪貼簿資料 (支援圖片檔案或網址文字)
+     */
+    function processClipboardItems(items, textFallback = '') {
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.type && item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+              handleFileUpload(file);
+              return true;
+            }
+          }
+        }
+      }
+
+      // 若無圖片二進位資料，檢查是否為圖片網址文字
+      const trimmedText = (textFallback || '').trim();
+      if (trimmedText && (/^https?:\/\/\S+/i.test(trimmedText) || trimmedText.startsWith('data:image/'))) {
+        els.imageUrlInput.value = trimmedText;
+        updateClearUrlButtonVisibility();
+        showToast('偵測到剪貼簿網址，正在自動載入圖片...', 'info');
+        loadImageFromUrl(trimmedText);
+        return true;
+      }
+
+      return false;
+    }
+
+    /**
+     * 將 Image 物件或 Canvas 繪製到輸入畫布，並將單一畫布切換為顯示輸入影像
+     */
+    function setInputSource(source, fileName = 'image') {
+      const ctx = els.inputCanvas.getContext('2d', { willReadFrequently: true });
+      const w = source.naturalWidth || source.width;
+      const h = source.naturalHeight || source.height;
+
+      els.inputCanvas.width = w;
+      els.inputCanvas.height = h;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(source, 0, 0, w, h);
+
+      state.hasInputImage = true;
+      state.hasOutputImage = false;
+      state.lastOperation = null;
+      state.originalFileName = fileName.replace(/\.[^/.]+$/, '');
+
+      // 重設輸出按鈕與切換列狀態
+      els.viewToggleGroup.classList.add('hidden');
+      els.btnDownload.disabled = true;
+      els.btnShareDiscord.disabled = true;
+      els.btnUseOutputAsInput.disabled = true;
+
+      switchStageView('input');
+    }
+
+    /**
+     * 產生內建高對比幾何＋漸層測試圖，方便一鍵驗證可逆性
+     */
+    function generateSampleImage() {
+      const w = 360;
+      const h = 240;
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = w;
+      tempCanvas.height = h;
+      const ctx = tempCanvas.getContext('2d');
+
+      // 背景漸層
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#0f172a');
+      grad.addColorStop(0.5, '#065f46');
+      grad.addColorStop(1, '#1e3a8a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // 網格線
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= w; x += 20) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += 20) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      // 幾何色塊
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(95, 110, 48, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ec4899';
+      ctx.fillRect(195, 55, 110, 110);
+
+      // 文字標記
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px Inter, sans-serif';
+      ctx.fillText('PIXEL CIPHER 100%', 68, 206);
+
+      setInputSource(tempCanvas, 'sample_test.png');
+      showToast('已載入範例測試圖！請點擊「加密成雜訊圖」進行測試。', 'success');
+    }
+
+    // =========================================================================
+    // 核心演算法：確定性雜湊 + xoshiro128** PRNG + Fisher-Yates 可逆像素置換
+    // =========================================================================
+
+    /**
+     * 將任意字串密碼雜湊為 4 個 32-bit 無號整數種子 (Cyrus-Murmur 變體)
+     */
+    function deriveSeed128(password) {
+      let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+      for (let i = 0; i < password.length; i++) {
+        const k = password.charCodeAt(i);
+        h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+        h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+        h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+        h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+      }
+      h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+      h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+      h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+      h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+      return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+    }
+
+    /**
+     * 高品質確定性偽隨機數產生器 (xoshiro128**)
+     */
+    function createPRNG(seedArr) {
+      let [a, b, c, d] = seedArr;
+      if ((a | b | c | d) === 0) a = 0x9e3779b9;
+      return function nextUint32() {
+        const result = Math.imul(b * 5, 7) << 9 | Math.imul(b * 5, 7) >>> 23;
+        const t = b << 9;
+        c ^= a;
+        d ^= b;
+        b ^= c;
+        a ^= d;
+        c ^= t;
+        d = (d << 11) | (d >>> 21);
+        return (Math.imul(result, 9)) >>> 0;
+      };
+    }
+
+    /**
+     * 執行可逆像素加解密轉換
+     * @param {'scramble' | 'unscramble'} mode
+     */
+    function processImageCipher(mode) {
+      if (!state.hasInputImage) {
+        showToast('請先載入一張來源圖片！', 'error');
+        return;
+      }
+
+      const password = els.secretKey.value;
+      if (!password) {
+        showToast('請輸入加密密鑰（密碼不可為空）！', 'error');
+        els.secretKey.focus();
+        return;
+      }
+
+      const algorithmMode = els.cipherMode.value; // 'full' | 'shuffle'
+      els.processingOverlay.classList.remove('hidden');
+
+      setTimeout(() => {
+        const startTime = performance.now();
+        try {
+          const w = els.inputCanvas.width;
+          const h = els.inputCanvas.height;
+          const totalPixels = w * h;
+
+          const inCtx = els.inputCanvas.getContext('2d', { willReadFrequently: true });
+          const srcImageData = inCtx.getImageData(0, 0, w, h);
+          const src = srcImageData.data;
+
+          const resultImageData = new ImageData(w, h);
+          const dst = resultImageData.data;
+
+          // 1. 建立確定性 Fisher-Yates 置換表 perm[i]
+          const seed = deriveSeed128(password);
+          const rand = createPRNG(seed);
+          const perm = new Uint32Array(totalPixels);
+          for (let i = 0; i < totalPixels; i++) {
+            perm[i] = i;
+          }
+          for (let i = totalPixels - 1; i > 0; i--) {
+            // 無偏差區間取模
+            const j = rand() % (i + 1);
+            const tmp = perm[i];
+            perm[i] = perm[j];
+            perm[j] = tmp;
+          }
+
+          // 2. 產生每個原始像素位置對應的 RGB XOR 串流金鑰 (保證加解密完全對稱)
+          const xorStream = new Uint32Array(totalPixels);
+          for (let i = 0; i < totalPixels; i++) {
+            xorStream[i] = rand();
+          }
+
+          if (mode === 'scramble') {
+            // 加密：原始像素 i -> 色彩 XOR 加密 -> 寫入打亂後位置 perm[i]
+            for (let i = 0; i < totalPixels; i++) {
+              const sIdx = i * 4;
+              const dIdx = perm[i] * 4;
+
+              let r = src[sIdx];
+              let g = src[sIdx + 1];
+              let b = src[sIdx + 2];
+
+              if (algorithmMode === 'full') {
+                const mask = xorStream[i];
+                r ^= (mask & 0xff);
+                g ^= ((mask >>> 8) & 0xff);
+                b ^= ((mask >>> 16) & 0xff);
+              }
+
+              dst[dIdx] = r;
+              dst[dIdx + 1] = g;
+              dst[dIdx + 2] = b;
+              dst[dIdx + 3] = 255; // 鎖定不透明 Alpha 避免瀏覽器預乘誤差
+            }
+            state.lastOperation = 'encrypted';
+          } else {
+            // 還原：從打亂位置 perm[i] 讀取 -> 色彩 XOR 反向還原 -> 寫回原始位置 i
+            for (let i = 0; i < totalPixels; i++) {
+              const sIdx = perm[i] * 4;
+              const dIdx = i * 4;
+
+              let r = src[sIdx];
+              let g = src[sIdx + 1];
+              let b = src[sIdx + 2];
+
+              if (algorithmMode === 'full') {
+                const mask = xorStream[i];
+                r ^= (mask & 0xff);
+                g ^= ((mask >>> 8) & 0xff);
+                b ^= ((mask >>> 16) & 0xff);
+              }
+
+              dst[dIdx] = r;
+              dst[dIdx + 1] = g;
+              dst[dIdx + 2] = b;
+              dst[dIdx + 3] = 255;
+            }
+            state.lastOperation = 'decrypted';
+          }
+
+          // 繪製結果至輸出畫布
+          els.outputCanvas.width = w;
+          els.outputCanvas.height = h;
+          const outCtx = els.outputCanvas.getContext('2d');
+          outCtx.putImageData(resultImageData, 0, 0);
+
+          const elapsed = (performance.now() - startTime).toFixed(1);
+
+          // 更新輸出狀態 UI 並將同一個畫布格子直接切換為顯示轉換結果
+          els.btnDownload.disabled = false;
+          els.btnShareDiscord.disabled = false;
+          els.btnUseOutputAsInput.disabled = false;
+          els.viewToggleGroup.classList.remove('hidden');
+          state.hasOutputImage = true;
+          saveSettingsToStorage();
+          switchStageView('output');
+
+          if (mode === 'scramble') {
+            showToast(`加密完成！耗時 ${elapsed} ms`, 'success');
+          } else {
+            showToast(`還原運算完成！耗時 ${elapsed} ms`, 'success');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('影像處理過程中發生錯誤，請確認圖片尺寸是否過大。', 'error');
+        } finally {
+          els.processingOverlay.classList.add('hidden');
+        }
+      }, 30);
+    }
+
+    /**
+     * 下載無損 PNG 結果圖片
+     */
+    function downloadOutputPng() {
+      if (!state.hasOutputImage) return;
+      const suffix = state.lastOperation === 'encrypted' ? '_encrypted_noise' : '_restored';
+      const link = document.createElement('a');
+      link.download = `${state.originalFileName}${suffix}.png`;
+      link.href = els.outputCanvas.toDataURL('image/png');
+      link.click();
+      showToast('已開始下載無損 PNG 檔案！', 'success');
+    }
+
+    /**
+     * 一鍵透過 Discord Webhook 發送無損 PNG 圖片
+     */
+    async function shareOutputToDiscord() {
+      if (!state.hasOutputImage) {
+        showToast('目前尚無可發送的轉換結果圖片！', 'error');
+        return;
+      }
+
+      const webhookUrl = els.discordWebhookUrl.value.trim();
+      if (!webhookUrl) {
+        showToast('請先輸入 Discord Webhook URL！', 'error');
+        els.discordWebhookUrl.focus();
+        return;
+      }
+
+      if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+/i.test(webhookUrl)) {
+        showToast('Discord Webhook URL 格式似乎不正確，請檢查後重試。', 'error');
+        return;
+      }
+
+      saveSettingsToStorage();
+      els.btnShareDiscord.disabled = true;
+      els.discordSpinner.classList.remove('hidden');
+      els.btnShareDiscordText.textContent = '發送中...';
+
+      try {
+        const blob = await new Promise((resolve) => els.outputCanvas.toBlob(resolve, 'image/png'));
+        const suffix = state.lastOperation === 'encrypted' ? '_noise' : '_restored';
+        const fileName = `${state.originalFileName}${suffix}.png`;
+
+        const formData = new FormData();
+        formData.append('file', blob, fileName);
+
+        // 取得目前加解密網站的完整網址（排除 hash 避免冗長，並處理本機開啟的情況）
+        const currentUrl = window.location.href.split('#')[0];
+        const siteLinkText = currentUrl.startsWith('http')
+          ? `\n🔗 **還原工具網址：** ${currentUrl}`
+          : '';
+
+        formData.append('payload_json', JSON.stringify({
+          content: state.lastOperation === 'encrypted'
+            ? `🔐 **PixelCipher 已加密雜訊圖** (\`${els.outputCanvas.width}×${els.outputCanvas.height}\`) — 請複製圖片連結或下載原始 PNG，並使用相同密鑰還原。${siteLinkText}`
+            : `🔓 **PixelCipher 已還原影像** (\`${els.outputCanvas.width}×${els.outputCanvas.height}\`)${siteLinkText}`
+        }));
+
+        const response = await fetch(webhookUrl, {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        showToast('已成功將無損 PNG 發送至 Discord 頻道！', 'success');
+      } catch (err) {
+        console.error('Discord Webhook 發送失敗:', err);
+        showToast(`發送至 Discord 失敗 (${err.message})，請確認 Webhook 網址是否有效。`, 'error');
+      } finally {
+        els.btnShareDiscord.disabled = false;
+        els.discordSpinner.classList.add('hidden');
+        els.btnShareDiscordText.textContent = '一鍵發送到 Discord';
+      }
+    }
+
+    // =========================================================================
+    // 事件監聽器綁定
+    // =========================================================================
+
+    // 初始化載入本機儲存設定
+    loadSettingsFromStorage();
+
+    // 拖曳上傳區事件
+    els.dropZone.addEventListener('click', () => els.fileInput.click());
+    els.fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFileUpload(e.target.files[0]);
+        e.target.value = '';
+      }
+    });
+
+    els.dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      els.dropZone.classList.add('border-emerald-500', 'bg-emerald-950/20');
+    });
+
+    els.dropZone.addEventListener('dragleave', () => {
+      els.dropZone.classList.remove('border-emerald-500', 'bg-emerald-950/20');
+    });
+
+    els.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.dropZone.classList.remove('border-emerald-500', 'bg-emerald-950/20');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleFileUpload(e.dataTransfer.files[0]);
+      }
+    });
+
+    // 網址載入按鈕、清除按鈕、讀取剪貼簿連結與 Enter 鍵監聽
+    els.imageUrlInput.addEventListener('input', updateClearUrlButtonVisibility);
+    els.btnClearUrl.addEventListener('click', clearImageUrlInput);
+    els.btnReadClipboardUrl.addEventListener('click', readClipboardUrlAndLoad);
+    els.btnLoadUrl.addEventListener('click', () => {
+      loadImageFromUrl(els.imageUrlInput.value);
+    });
+
+    els.imageUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        loadImageFromUrl(els.imageUrlInput.value);
+      }
+    });
+
+    // 單一畫布「原始輸入 / 轉換結果」檢視切換按鈕
+    els.btnViewInput.addEventListener('click', () => switchStageView('input'));
+    els.btnViewOutput.addEventListener('click', () => switchStageView('output'));
+
+    // 全域剪貼簿貼上事件 (Ctrl+V / Cmd+V)
+    window.addEventListener('paste', (e) => {
+      const activeEl = document.activeElement;
+      const activeTag = activeEl ? activeEl.tagName.toLowerCase() : '';
+      const activeId = activeEl ? activeEl.id : '';
+
+      // 若正在密碼欄或 Discord Webhook 欄輸入，不干擾正常貼上
+      if (activeTag === 'input' && (activeId === 'secretKey' || activeId === 'discordWebhookUrl')) {
+        return;
+      }
+
+      const clipboardData = e.clipboardData || window.clipboardData;
+      if (!clipboardData) return;
+
+      const pastedText = clipboardData.getData('text');
+
+      // 若游標在網址輸入框內且貼上純文字，讓輸入框正常貼上文字並自動觸發載入
+      if (activeTag === 'input' && activeId === 'imageUrlInput' && pastedText) {
+        setTimeout(() => {
+          updateClearUrlButtonVisibility();
+          loadImageFromUrl(els.imageUrlInput.value);
+        }, 50);
+        return;
+      }
+
+      if (processClipboardItems(clipboardData.items, pastedText)) {
+        e.preventDefault();
+      }
+    });
+
+    // 頂部「貼上圖片 / 網址」快捷按鈕
+    els.btnPasteClipboard.addEventListener('click', async () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.read) {
+          const items = await navigator.clipboard.read();
+          for (const item of items) {
+            const imgType = item.types.find((t) => t.startsWith('image/'));
+            if (imgType) {
+              const blob = await item.getType(imgType);
+              handleFileUpload(blob);
+              return;
+            }
+          }
+        }
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          const text = await navigator.clipboard.readText();
+          if (processClipboardItems(null, text)) return;
+        }
+        showToast('剪貼簿中沒有偵測到圖片或有效網址，請按 Ctrl+V 試試。', 'info');
+      } catch (err) {
+        showToast('請直接在頁面按 Ctrl+V (Mac 為 Cmd+V) 貼上圖片或連結！', 'info');
+      }
+    });
+
+    // 載入範例測試圖
+    els.btnLoadSample.addEventListener('click', generateSampleImage);
+
+    // 密碼顯示切換、隨機產生、複製與自動記憶
+    els.btnToggleKey.addEventListener('click', () => {
+      const isPassword = els.secretKey.type === 'password';
+      els.secretKey.type = isPassword ? 'text' : 'password';
+      els.iconEyeOpen.classList.toggle('hidden', isPassword);
+      els.iconEyeClosed.classList.toggle('hidden', !isPassword);
+    });
+
+    els.btnGenKey.addEventListener('click', () => {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+      const array = new Uint32Array(16);
+      crypto.getRandomValues(array);
+      let key = 'PC-';
+      for (let i = 0; i < array.length; i++) {
+        key += chars[array[i] % chars.length];
+      }
+      els.secretKey.value = key;
+      els.secretKey.type = 'text';
+      els.iconEyeOpen.classList.add('hidden');
+      els.iconEyeClosed.classList.remove('hidden');
+      saveSettingsToStorage();
+      showToast('已產生高強度隨機密鑰並儲存至本機！', 'success');
+    });
+
+    els.btnCopyKey.addEventListener('click', () => {
+      const prevType = els.secretKey.type;
+      els.secretKey.type = 'text';
+      els.secretKey.select();
+      document.execCommand('copy');
+      els.secretKey.type = prevType;
+      window.getSelection().removeAllRanges();
+      showToast('已複製加密密鑰至剪貼簿！', 'success');
+    });
+
+    els.secretKey.addEventListener('input', saveSettingsToStorage);
+    els.cipherMode.addEventListener('change', saveSettingsToStorage);
+    els.discordWebhookUrl.addEventListener('input', saveSettingsToStorage);
+
+    // 加解密按鈕
+    els.btnScramble.addEventListener('click', () => processImageCipher('scramble'));
+    els.btnUnscramble.addEventListener('click', () => processImageCipher('unscramble'));
+
+    // 將目前轉換結果設為新的輸入影像（方便在同一格子內進行連續加密與還原測試）
+    els.btnUseOutputAsInput.addEventListener('click', () => {
+      if (!state.hasOutputImage) return;
+      const suffix = state.lastOperation === 'encrypted' ? '_scrambled' : '_restored';
+      setInputSource(els.outputCanvas, `${state.originalFileName}${suffix}`);
+      showToast('已將目前結果設為新的來源輸入圖，您現在可以測試反向還原！', 'info');
+    });
+
+    // 下載與 Discord 發送按鈕
+    els.btnDownload.addEventListener('click', downloadOutputPng);
+    els.btnShareDiscord.addEventListener('click', shareOutputToDiscord);
+  </script>
+</body>
+</html>
